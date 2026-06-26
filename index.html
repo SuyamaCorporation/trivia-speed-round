@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3秒クイズ スピードラウンド</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex items-center justify-center p-4">
+<div class="max-w-xl w-full">
+  <h1 class="text-2xl font-bold text-center mb-1">⚡ 3秒クイズ スピードラウンド</h1>
+  <p class="text-gray-400 text-sm text-center mb-4">3秒以内に答えよ！反応速度で勝負</p>
+
+  <!-- Start screen -->
+  <div id="startScreen" class="bg-gray-800 rounded-xl p-6 text-center">
+    <div class="text-5xl mb-4">🧠</div>
+    <h2 class="text-xl font-bold mb-2">準備はいい？</h2>
+    <p class="text-gray-400 text-sm mb-6">各問題3秒制限・200問ランダム出題</p>
+    <div class="mb-4">
+      <label class="block text-sm text-gray-400 mb-2">1ゲームの問題数</label>
+      <div class="flex justify-center gap-3">
+        <button class="qcount-btn bg-gray-700 hover:bg-blue-600 px-4 py-2 rounded transition font-bold" data-count="10">10問</button>
+        <button class="qcount-btn bg-blue-600 px-4 py-2 rounded font-bold" data-count="20">20問</button>
+        <button class="qcount-btn bg-gray-700 hover:bg-blue-600 px-4 py-2 rounded transition font-bold" data-count="30">30問</button>
+      </div>
+    </div>
+    <button id="btnStart" class="bg-green-600 hover:bg-green-700 px-8 py-3 rounded-lg font-bold text-lg transition" aria-label="スタート">スタート！</button>
+    <div id="bestScore" class="mt-4 text-sm text-gray-400"></div>
+  </div>
+
+  <!-- Quiz screen -->
+  <div id="quizScreen" class="hidden">
+    <div class="bg-gray-800 rounded-xl p-5 mb-4">
+      <div class="flex justify-between items-center mb-3 text-sm text-gray-400">
+        <span>問 <span id="qNum" class="text-white font-bold"></span> / <span id="qTotal"></span></span>
+        <span class="text-xs bg-gray-700 px-2 py-1 rounded" id="catLabel"></span>
+      </div>
+
+      <!-- Timer bar -->
+      <div class="h-2 bg-gray-700 rounded-full mb-4 overflow-hidden">
+        <div id="timerBar" class="h-full bg-green-500 rounded-full transition-all" style="width:100%"></div>
+      </div>
+
+      <div class="text-lg font-semibold mb-5 min-h-14 flex items-center" id="question"></div>
+
+      <div class="grid grid-cols-2 gap-3" id="choices"></div>
+    </div>
+    <div id="feedbackRow" class="bg-gray-800 rounded-xl p-4 text-center hidden">
+      <div class="text-lg font-bold mb-1" id="feedbackText"></div>
+      <div class="text-gray-400 text-sm" id="feedbackExplain"></div>
+    </div>
+  </div>
+
+  <!-- Result screen -->
+  <div id="resultScreen" class="hidden bg-gray-800 rounded-xl p-6">
+    <h2 class="text-2xl font-bold text-center mb-4">結果発表</h2>
+    <div class="grid grid-cols-2 gap-4 mb-6">
+      <div class="bg-gray-700 rounded p-3 text-center">
+        <div class="text-3xl font-bold text-green-400" id="resScore"></div>
+        <div class="text-gray-400 text-sm">正解数</div>
+      </div>
+      <div class="bg-gray-700 rounded p-3 text-center">
+        <div class="text-3xl font-bold text-blue-400" id="resAvgTime"></div>
+        <div class="text-gray-400 text-sm">平均反応速度</div>
+      </div>
+    </div>
+    <div class="mb-4">
+      <h3 class="font-semibold mb-2 text-sm">カテゴリ別正答率</h3>
+      <canvas id="catChart" width="460" height="150" class="w-full rounded" role="img" aria-label="カテゴリ別正答率グラフ"></canvas>
+    </div>
+    <div id="newBest" class="hidden text-yellow-400 text-center font-bold mb-3">🏆 新記録！</div>
+    <div class="flex gap-2 justify-center">
+      <button id="btnRetry" class="bg-blue-600 hover:bg-blue-700 px-6 py-2 rounded font-semibold transition" aria-label="もう一度">もう一度</button>
+      <button id="btnHome" class="bg-gray-600 hover:bg-gray-500 px-6 py-2 rounded transition" aria-label="ホームへ">ホームへ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'trivia25_best';
+const TIMER_MS = 3000;
+
+const ALL_QUESTIONS = [
+  // 科学
+  {q:'水の化学式は？', a:'H₂O', c:['H₂O','CO₂','NaCl','O₂'], cat:'科学'},
+  {q:'太陽系で最大の惑星は？', a:'木星', c:['木星','土星','天王星','海王星'], cat:'科学'},
+  {q:'光の速度（真空中）は約何km/s？', a:'30万', c:['30万','3万','300万','3000'], cat:'科学'},
+  {q:'元素記号「Fe」は何の元素？', a:'鉄', c:['鉄','金','銀','銅'], cat:'科学'},
+  {q:'DNAの塩基対にならないのは？', a:'ウラシル', c:['ウラシル','アデニン','チミン','グアニン'], cat:'科学'},
+  {q:'地球の自転周期は約何時間？', a:'24時間', c:['24時間','12時間','48時間','36時間'], cat:'科学'},
+  {q:'人体で最も大きい器官は？', a:'皮膚', c:['皮膚','肝臓','脳','肺'], cat:'科学'},
+  {q:'絶対零度は何℃？', a:'-273℃', c:['-273℃','-100℃','-373℃','0℃'], cat:'科学'},
+  {q:'元素記号「Au」は何の元素？', a:'金', c:['金','銀','白金','鉛'], cat:'科学'},
+  {q:'地球から月までの距離は約何万km？', a:'38万', c:['38万','10万','100万','380万'], cat:'科学'},
+  {q:'ダイヤモンドの主成分は？', a:'炭素', c:['炭素','ケイ素','酸素','窒素'], cat:'科学'},
+  {q:'1モルに含まれる粒子数は約？', a:'6×10²³', c:['6×10²³','6×10¹²','3×10²³','1×10²³'], cat:'科学'},
+  {q:'音が伝わるのに不要なものは？', a:'真空', c:['真空','空気','水','固体'], cat:'科学'},
+  // 歴史
+  {q:'日本最初の女性天皇は？', a:'推古天皇', c:['推古天皇','持統天皇','皇極天皇','元明天皇'], cat:'歴史'},
+  {q:'江戸幕府を開いたのは？', a:'徳川家康', c:['徳川家康','織田信長','豊臣秀吉','徳川秀忠'], cat:'歴史'},
+  {q:'第二次世界大戦が終わった年は？', a:'1945年', c:['1945年','1939年','1950年','1918年'], cat:'歴史'},
+  {q:'ローマを建国したとされる兄弟の兄の名前は？', a:'ロムルス', c:['ロムルス','レムス','シーザー','アウグストゥス'], cat:'歴史'},
+  {q:'万里の長城を最初に築いたのは？', a:'秦の始皇帝', c:['秦の始皇帝','漢の武帝','唐の太宗','元のフビライ'], cat:'歴史'},
+  {q:'日本で最初に鉄砲が伝来したのは何年？', a:'1543年', c:['1543年','1600年','1492年','1868年'], cat:'歴史'},
+  {q:'関ヶ原の戦いがあった年は？', a:'1600年', c:['1600年','1615年','1582年','1590年'], cat:'歴史'},
+  {q:'フランス革命が起きた年は？', a:'1789年', c:['1789年','1776年','1848年','1871年'], cat:'歴史'},
+  {q:'ナポレオンが皇帝になった年は？', a:'1804年', c:['1804年','1789年','1815年','1799年'], cat:'歴史'},
+  {q:'明治維新が始まった年は？', a:'1868年', c:['1868年','1853年','1894年','1912年'], cat:'歴史'},
+  {q:'アメリカ独立宣言の年は？', a:'1776年', c:['1776年','1789年','1812年','1865年'], cat:'歴史'},
+  {q:'ヴェルサイユ条約が結ばれた年は？', a:'1919年', c:['1919年','1918年','1939年','1914年'], cat:'歴史'},
+  // 地理
+  {q:'日本で最も長い川は？', a:'信濃川', c:['信濃川','利根川','淀川','石狩川'], cat:'地理'},
+  {q:'世界で最も高い山は？', a:'エベレスト', c:['エベレスト','K2','マッキンリー','モンブラン'], cat:'地理'},
+  {q:'アマゾン川が流れる大陸は？', a:'南アメリカ', c:['南アメリカ','アフリカ','アジア','北アメリカ'], cat:'地理'},
+  {q:'日本の面積は約何万km²？', a:'38万', c:['38万','10万','100万','50万'], cat:'地理'},
+  {q:'世界最大の砂漠は？', a:'サハラ砂漠', c:['サハラ砂漠','ゴビ砂漠','アラビア砂漠','南極砂漠'], cat:'地理'},
+  {q:'日本最大の湖は？', a:'琵琶湖', c:['琵琶湖','霞ヶ浦','サロマ湖','猪苗代湖'], cat:'地理'},
+  {q:'ナイル川が注ぐ海は？', a:'地中海', c:['地中海','紅海','インド洋','大西洋'], cat:'地理'},
+  {q:'世界最長の川は？', a:'ナイル川', c:['ナイル川','アマゾン川','ミシシッピ川','揚子江'], cat:'地理'},
+  {q:'オーストラリアの首都は？', a:'キャンベラ', c:['キャンベラ','シドニー','メルボルン','ブリスベン'], cat:'地理'},
+  {q:'カナダの首都は？', a:'オタワ', c:['オタワ','トロント','バンクーバー','モントリオール'], cat:'地理'},
+  {q:'南アメリカで最も大きい国は？', a:'ブラジル', c:['ブラジル','アルゼンチン','コロンビア','ペルー'], cat:'地理'},
+  {q:'チベット高原の別名は？', a:'世界の屋根', c:['世界の屋根','世界の底','地球の頂','大陸の屋根'], cat:'地理'},
+  {q:'日本の最南端の有人島は？', a:'波照間島', c:['波照間島','与那国島','与論島','南大東島'], cat:'地理'},
+  // スポーツ
+  {q:'サッカーのワールドカップは何年ごと？', a:'4年', c:['4年','2年','6年','3年'], cat:'スポーツ'},
+  {q:'野球で三振は何アウト？', a:'3ストライク', c:['3ストライク','4ストライク','2ストライク','ゾーン外3回'], cat:'スポーツ'},
+  {q:'バスケットボールの3ポイントラインの外からのシュートは何点？', a:'3点', c:['3点','2点','4点','1点'], cat:'スポーツ'},
+  {q:'テニスの「40:40」を何と呼ぶ？', a:'デュース', c:['デュース','タイブレーク','ラブオール','ゲームポイント'], cat:'スポーツ'},
+  {q:'オリンピックは何年ごとに開催？', a:'4年', c:['4年','2年','6年','3年'], cat:'スポーツ'},
+  {q:'ゴルフでパーより2打少ないスコアは？', a:'イーグル', c:['イーグル','バーディー','アルバトロス','ボギー'], cat:'スポーツ'},
+  {q:'大相撲の最高位は？', a:'横綱', c:['横綱','大関','関脇','小結'], cat:'スポーツ'},
+  {q:'マラソンの正式距離は？', a:'42.195km', c:['42.195km','40km','42km','45km'], cat:'スポーツ'},
+  {q:'バレーボールのサービスエースは何点？', a:'1点', c:['1点','2点','3点','0点'], cat:'スポーツ'},
+  {q:'卓球のダブルスでは何人対何人？', a:'2対2', c:['2対2','1対1','3対3','4対4'], cat:'スポーツ'},
+  {q:'水泳でクロールの別名は？', a:'自由形', c:['自由形','平泳ぎ','バタフライ','背泳ぎ'], cat:'スポーツ'},
+  {q:'柔道で「一本」になる技は？', a:'大外刈り', c:['大外刈り','小外刈り','送り足払い','ポイント技'], cat:'スポーツ'},
+  // エンタメ
+  {q:'日本最初のアニメーション映画は？', a:'桃太郎 海の神兵', c:['桃太郎 海の神兵','鉄腕アトム','ジャングル大帝','もののけ姫'], cat:'エンタメ'},
+  {q:'「ピアノの詩人」と呼ばれた作曲家は？', a:'ショパン', c:['ショパン','バッハ','ベートーベン','モーツァルト'], cat:'エンタメ'},
+  {q:'「千と千尋の神隠し」の監督は？', a:'宮崎駿', c:['宮崎駿','高畑勲','押井守','細田守'], cat:'エンタメ'},
+  {q:'ドラゴンボールの原作者は？', a:'鳥山明', c:['鳥山明','尾田栄一郎','岸本斉史','武内直子'], cat:'エンタメ'},
+  {q:'ベートーヴェンの「運命」は交響曲第何番？', a:'第5番', c:['第5番','第9番','第3番','第7番'], cat:'エンタメ'},
+  {q:'「ハリー・ポッター」の著者は？', a:'J.K.ローリング', c:['J.K.ローリング','トールキン','C.S.ルイス','ロアルド・ダール'], cat:'エンタメ'},
+  {q:'映画「タイタニック」の監督は？', a:'ジェームズ・キャメロン', c:['ジェームズ・キャメロン','スティーブン・スピルバーグ','クリストファー・ノーラン','リドリー・スコット'], cat:'エンタメ'},
+  {q:'「モナリザ」を描いたのは？', a:'レオナルド・ダ・ヴィンチ', c:['レオナルド・ダ・ヴィンチ','ミケランジェロ','ラファエロ','ゴッホ'], cat:'エンタメ'},
+  // 日本
+  {q:'日本の国鳥は？', a:'キジ', c:['キジ','鶴','鷹','ウグイス'], cat:'日本'},
+  {q:'富士山の高さは？', a:'3776m', c:['3776m','3256m','4000m','3500m'], cat:'日本'},
+  {q:'日本の国花は？', a:'桜', c:['桜','菊','梅','蓮'], cat:'日本'},
+  {q:'沖縄がアメリカから返還された年は？', a:'1972年', c:['1972年','1945年','1960年','1980年'], cat:'日本'},
+  {q:'日本初の世界文化遺産は？', a:'法隆寺', c:['法隆寺','姫路城','富士山','屋久島'], cat:'日本'},
+  {q:'東京都の人口は約何万人（2024年）？', a:'1400万', c:['1400万','1000万','800万','2000万'], cat:'日本'},
+  {q:'日本で最初の征夷大将軍は？', a:'坂上田村麻呂', c:['坂上田村麻呂','源頼朝','足利尊氏','徳川家康'], cat:'日本'},
+  {q:'北海道の道庁所在地は？', a:'札幌市', c:['札幌市','函館市','旭川市','帯広市'], cat:'日本'},
+  {q:'日本で最も古い神社は？', a:'大神神社', c:['大神神社','伊勢神宮','出雲大社','住吉大社'], cat:'日本'},
+  {q:'「いろは歌」の文字数は？', a:'47文字', c:['47文字','50文字','48文字','46文字'], cat:'日本'},
+  {q:'日本最大の島は？', a:'本州', c:['本州','北海道','九州','四国'], cat:'日本'},
+  {q:'東京タワーの高さは？', a:'333m', c:['333m','300m','634m','250m'], cat:'日本'},
+  {q:'円周率は約？', a:'3.14159', c:['3.14159','2.71828','1.41421','1.73205'], cat:'日本'},
+];
+
+let selectedCount = 20;
+let questions = [];
+let current = 0;
+let score = 0;
+let timerInterval = null;
+let questionStartTime = 0;
+let catStats = {};
+let responseTimes = [];
+let answered = false;
+
+function loadBest() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch(e) { return {}; }
+}
+function saveBest(data) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch(e) {}
+}
+
+document.querySelectorAll('.qcount-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.qcount-btn').forEach(b => b.classList.replace('bg-blue-600','bg-gray-700'));
+    btn.classList.replace('bg-gray-700','bg-blue-600');
+    selectedCount = parseInt(btn.dataset.count);
+  });
+});
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length-1; i>0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+
+function startGame() {
+  questions = shuffle(ALL_QUESTIONS).slice(0, selectedCount);
+  current = 0; score = 0; catStats = {}; responseTimes = []; answered = false;
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('resultScreen').classList.add('hidden');
+  document.getElementById('quizScreen').classList.remove('hidden');
+  showQuestion();
+}
+
+function showQuestion() {
+  if (current >= questions.length) { endGame(); return; }
+  answered = false;
+  const q = questions[current];
+  document.getElementById('qNum').textContent = current + 1;
+  document.getElementById('qTotal').textContent = questions.length;
+  document.getElementById('catLabel').textContent = q.cat;
+  document.getElementById('question').textContent = q.q;
+  document.getElementById('feedbackRow').classList.add('hidden');
+
+  const choices = shuffle(q.c);
+  const choicesEl = document.getElementById('choices');
+  choicesEl.innerHTML = '';
+  choices.forEach((ch, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'bg-gray-700 hover:bg-gray-600 rounded-lg p-3 text-sm text-left transition border-2 border-transparent';
+    btn.textContent = ch;
+    btn.setAttribute('aria-label', `選択肢 ${ch}`);
+    btn.addEventListener('click', () => handleAnswer(ch, q));
+    choicesEl.appendChild(btn);
+  });
+
+  // Timer
+  clearInterval(timerInterval);
+  const bar = document.getElementById('timerBar');
+  bar.style.width = '100%';
+  bar.className = 'h-full bg-green-500 rounded-full transition-none';
+  questionStartTime = Date.now();
+  const start = Date.now();
+  timerInterval = setInterval(() => {
+    const elapsed = Date.now() - start;
+    const pct = Math.max(0, 1 - elapsed / TIMER_MS) * 100;
+    bar.style.width = pct + '%';
+    if (pct < 33) bar.className = 'h-full bg-red-500 rounded-full';
+    else if (pct < 66) bar.className = 'h-full bg-yellow-500 rounded-full';
+    else bar.className = 'h-full bg-green-500 rounded-full';
+    if (elapsed >= TIMER_MS) {
+      clearInterval(timerInterval);
+      if (!answered) handleAnswer(null, q);
+    }
+  }, 50);
+}
+
+function handleAnswer(chosen, q) {
+  if (answered) return;
+  answered = true;
+  clearInterval(timerInterval);
+  const elapsed = Date.now() - questionStartTime;
+  responseTimes.push(elapsed);
+
+  const correct = chosen === q.a;
+  if (!catStats[q.cat]) catStats[q.cat] = { correct: 0, total: 0 };
+  catStats[q.cat].total++;
+  if (correct) { score++; catStats[q.cat].correct++; }
+
+  const fb = document.getElementById('feedbackRow');
+  fb.classList.remove('hidden');
+  const fbText = document.getElementById('feedbackText');
+  fbText.textContent = correct ? '✅ 正解！' : (chosen ? `❌ 不正解 — 正解: ${q.a}` : `⏰ 時間切れ — 正解: ${q.a}`);
+  fbText.className = `text-lg font-bold mb-1 ${correct ? 'text-green-400' : 'text-red-400'}`;
+  document.getElementById('feedbackExplain').textContent = `反応: ${elapsed >= TIMER_MS ? '3000' : elapsed}ms`;
+
+  // Highlight choices
+  const btns = document.getElementById('choices').querySelectorAll('button');
+  btns.forEach(btn => {
+    if (btn.textContent === q.a) btn.className = btn.className.replace('bg-gray-700','bg-green-700').replace('hover:bg-gray-600','').replace('border-transparent','border-green-400');
+    else if (btn.textContent === chosen) btn.className = btn.className.replace('bg-gray-700','bg-red-800').replace('hover:bg-gray-600','').replace('border-transparent','border-red-500');
+    btn.disabled = true;
+  });
+
+  setTimeout(() => { current++; showQuestion(); }, 1200);
+}
+
+function endGame() {
+  document.getElementById('quizScreen').classList.add('hidden');
+  document.getElementById('resultScreen').classList.remove('hidden');
+  document.getElementById('resScore').textContent = `${score} / ${questions.length}`;
+  const avg = responseTimes.length ? Math.round(responseTimes.reduce((a,b)=>a+b,0)/responseTimes.length) : 0;
+  document.getElementById('resAvgTime').textContent = `${avg}ms`;
+
+  const best = loadBest();
+  const key = `q${questions.length}`;
+  const totalScore = Math.round(score * 1000 / questions.length - avg / 10);
+  let newBest = false;
+  if (!best[key] || totalScore > best[key]) { best[key] = totalScore; newBest = true; saveBest(best); }
+  document.getElementById('newBest').classList.toggle('hidden', !newBest);
+
+  drawCatChart();
+}
+
+function drawCatChart() {
+  const canvas = document.getElementById('catChart');
+  const ctx = canvas.getContext('2d');
+  const cats = Object.keys(catStats);
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(0, 0, w, h);
+  if (!cats.length) return;
+  const barW = Math.floor((w - 20) / cats.length) - 4;
+  const colors = ['#3b82f6','#22c55e','#f59e0b','#ef4444','#8b5cf6','#06b6d4'];
+  cats.forEach((cat, i) => {
+    const { correct, total } = catStats[cat];
+    const rate = total > 0 ? correct / total : 0;
+    const bh = Math.max(4, rate * (h - 40));
+    const x = 10 + i * (barW + 4);
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fillRect(x, h - 25 - bh, barW, bh);
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(cat, x + barW/2, h - 10);
+    ctx.fillText(`${Math.round(rate*100)}%`, x + barW/2, h - 28 - bh);
+  });
+}
+
+document.getElementById('btnStart').addEventListener('click', startGame);
+document.getElementById('btnRetry').addEventListener('click', startGame);
+document.getElementById('btnHome').addEventListener('click', () => {
+  document.getElementById('resultScreen').classList.add('hidden');
+  document.getElementById('startScreen').classList.remove('hidden');
+  const best = loadBest();
+  const keys = Object.keys(best);
+  if (keys.length) {
+    document.getElementById('bestScore').textContent = '最高スコア: ' + keys.map(k => k + '=' + best[k]).join(', ');
+  }
+});
+
+// Show best on load
+const best = loadBest();
+const bkeys = Object.keys(best);
+if (bkeys.length) {
+  document.getElementById('bestScore').textContent = '最高スコア: ' + bkeys.map(k => k + '=' + best[k]).join(', ');
+}
+</script>
+</body>
+</html>
